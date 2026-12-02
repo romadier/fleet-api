@@ -2,9 +2,13 @@ import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { buildDataSourceOptions } from './database/database.config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { validationSchema } from './config/env.validation';
 import { VehiclesModule } from './modules/vehicles/vehicles.module';
+import { UsersModule } from './modules/users/users.module';
+import { BrandsModule } from './modules/brands/brands.module';
+import { ModelsModule } from './modules/models/models.module';
 
 @Module({
   imports: [
@@ -15,22 +19,14 @@ import { VehiclesModule } from './modules/vehicles/vehicles.module';
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        type: 'mssql',
-        host: configService.getOrThrow<string>('DB_HOST'),
-        port: configService.getOrThrow<number>('DB_PORT'),
-        username: configService.getOrThrow<string>('DB_USERNAME'),
-        password: configService.getOrThrow<string>('DB_PASSWORD'),
-        database: configService.getOrThrow<string>('DB_NAME'),
-        synchronize: false,
+        ...buildDataSourceOptions((key) => configService.getOrThrow(key)),
         autoLoadEntities: true,
-        options: {
-          trustServerCertificate: configService.getOrThrow<boolean>(
-            'DB_TRUST_SERVER_CERTIFICATE',
-          ),
-        },
       }),
     }),
     VehiclesModule,
+    UsersModule,
+    BrandsModule,
+    ModelsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
