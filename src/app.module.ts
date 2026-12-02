@@ -4,6 +4,7 @@ import { AppService } from './app.service';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { validationSchema } from './config/env.validation';
+import { VehiclesModule } from './modules/vehicles/vehicles.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { validationSchema } from './config/env.validation';
         },
       }),
     }),
+    VehiclesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

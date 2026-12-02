@@ -1,13 +1,15 @@
 {
   "name": "fleet-api",
   "version": "0.0.1",
-  "description": "",
-  "author": "",
+  "description": "Fleet management API - Aivacol technical test",
+  "author": "Romadier de Oliveira Mendonça",
   "private": true,
   "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "build": "nest build",
-    "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
@@ -34,7 +36,6 @@
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",
-    "@nestjs/mau": "^0.2.6",
     "@nestjs/schematics": "^12.0.0",
     "@nestjs/testing": "^12.0.1",
     "@types/express": "^5.0.0",
