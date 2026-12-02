@@ -4,7 +4,8 @@ services:
     container_name: fleet-sqlserver
     environment:
       ACCEPT_EULA: "Y"
-      MSSQL_SA_PASSWORD: ${DB_PASSWORD}
+      MSSQL_SA_PASSWORD: ${DB_PASSWORD:?Please provide DB_PASSWORD}
+      MSSQL_MEMORY_LIMIT_MB: 2048
     ports:
       - "${DB_PORT}:1433"
     volumes:
