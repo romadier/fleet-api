@@ -1,4 +1,4 @@
-import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { AuditableEntity } from '../../../common/entities/auditable.entity';
 import { Model } from '../../models/entities/model.entity';
 
@@ -21,5 +21,6 @@ export class Vehicle extends AuditableEntity {
   model: Model;
 
   @Column()
+  @Index()
   modelId: number;
 }
