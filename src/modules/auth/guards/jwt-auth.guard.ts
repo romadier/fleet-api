@@ -46,6 +46,7 @@ export class JwtAuthGuard implements CanActivate {
     request: AuthenticatedRequest,
   ): string | undefined {
     const [type, token] = request.headers.authorization?.split(' ') ?? [];
-    return type === 'Bearer' ? token : undefined;
+    // RFC 7235: the authentication scheme is case-insensitive.
+    return type?.toLowerCase() === 'bearer' ? token : undefined;
   }
 }

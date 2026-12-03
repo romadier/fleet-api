@@ -9,7 +9,7 @@ Backend do módulo de Gestão de Frota da Aivacol: cadastro de **marcas**, **mod
 | **Cache** | Redis nas consultas de veículos, com TTL configurável e invalidação automática |
 | **Auditoria** | Toda requisição registrada no MongoDB, entregue por uma fila RabbitMQ a um worker dedicado |
 | **Documentação** | Swagger interativo em `/docs` |
-| **Testes** | 83 unitários + 14 de integração (e2e) |
+| **Testes** | 88 unitários + 14 de integração (e2e) |
 | **Docker** | Dockerfile multistage + Docker Compose (SQL Server, Redis, MongoDB, RabbitMQ, migrations, seed, API e worker) |
 
 ---
@@ -54,6 +54,8 @@ rabbitmq + mongo (saudáveis) → audit-worker
 | API | http://localhost:3000 (ou a porta definida em `PORT`) |
 | **Swagger** | **http://localhost:3000/docs** |
 | Painel do RabbitMQ | http://localhost:15672 (usuário e senha de `RABBITMQ_USER` / `RABBITMQ_PASSWORD`) |
+
+As portas do SQL Server, Redis, MongoDB e RabbitMQ são publicadas apenas em `127.0.0.1`: a API e o worker acessam esses serviços pela rede interna do Compose, e as portas no host servem só ao desenvolvimento local. Assim, nenhum deles fica acessível a outras máquinas.
 
 O seed cria o usuário padrão **`aivacol`** (senha: valor de `SEED_USER_PASSWORD`, `Aivacol@123` no `.env.example`) e carrega os 30 veículos do [`seed_vehicles.json`](seed_vehicles.json), com 6 marcas e 19 modelos. Ele é idempotente: rodar de novo não duplica nada.
 
@@ -154,6 +156,7 @@ curl http://localhost:3000/vehicles -H "Authorization: Bearer <accessToken>"
 - **Todas as rotas exigem token**, exceto `POST /auth/login`. A proteção é um guard global: uma rota nova já nasce protegida.
 - Usuário inexistente e senha errada devolvem **a mesma resposta** (`401 Invalid credentials`) e levam o mesmo tempo, para não revelar quais nicknames existem.
 - O responsável (`created_by`) de cada registro vem **do token**. Um `createdById` enviado no corpo é recusado com 400.
+- **CORS não é habilitado:** sem os cabeçalhos de CORS, os navegadores bloqueiam chamadas vindas de outros domínios, que é o comportamento mais restritivo. Ele só deve ser habilitado, com uma lista explícita de origens, quando houver um frontend em outro domínio.
 
 ---
 
@@ -294,7 +297,7 @@ API ── middleware registra a requisição ──→ RabbitMQ (fila durável 
 ```
 
 - **Inclui as requisições recusadas.** A captura é um middleware, que roda antes do guard JWT; o registro é feito quando a resposta é enviada. Uma tentativa sem token aparece com `statusCode: 401` e `userId: null`.
-- **Dados sensíveis nunca são gravados.** Campos como `password` e `accessToken` são trocados por `"[REDACTED]"` em qualquer profundidade do corpo. O corpo da resposta não é registrado.
+- **Dados sensíveis nunca são gravados.** Campos como `password` e `accessToken` são trocados por `"[REDACTED]"` no corpo e na query string, em qualquer profundidade. O corpo da resposta não é registrado.
 - **A API não espera nem depende da auditoria.** Ela só publica na fila. Quem grava no MongoDB é o `audit-worker`, outro processo, com outro ponto de entrada (`src/worker.ts`) na mesma imagem Docker. A API nem conecta no MongoDB.
 - **Nenhum registro se perde.** A fila é durável e as mensagens são persistentes (sobrevivem a um restart do RabbitMQ). O worker só confirma (`ack`) uma mensagem depois de gravá-la; se o MongoDB estiver fora, a mensagem volta para a fila e é tentada de novo a cada 5 segundos. Mensagens malformadas são descartadas, para não travar a fila.
 - **Retenção automática.** Um índice TTL no MongoDB apaga os registros mais antigos que `AUDIT_RETENTION_DAYS`.
@@ -327,7 +330,7 @@ users 1──N brands 1──N models 1──N vehicles
 ## Testes
 
 ```bash
-npm test             # 83 testes unitários
+npm test             # 88 testes unitários
 npm run test:e2e     # 14 testes de integração (precisa do Docker de pé)
 npm run test:cov     # cobertura
 ```
@@ -403,8 +406,9 @@ src/
 
 - **Refresh token:** hoje o usuário precisa fazer login de novo quando o token expira.
 - **Limite de tentativas no login** (*rate limiting*), contra força bruta.
+- **Cabeçalhos de segurança HTTP** com Helmet (com uma política de conteúdo compatível com o Swagger UI).
 - **Fila de mensagens mortas** (*dead letter queue*) para as mensagens de auditoria descartadas, em vez de apenas registrá-las no log.
-- **Autenticação no MongoDB:** o container local roda sem usuário e senha.
+- **Autenticação no MongoDB e no Redis:** os containers locais rodam sem senha. O risco é limitado porque as portas só aceitam conexões da própria máquina, mas em produção os dois devem exigir credenciais.
 - **Usuário de banco dedicado:** a aplicação usa o `sa` do container. Em produção, um login com permissão apenas no banco da aplicação.
 - **Datas independentes do fuso do servidor:** trocar o padrão das colunas de data para `SYSUTCDATETIME()`.
 - **Nomes legíveis para as constraints** (hoje são hashes gerados pelo TypeORM), definidos pela naming strategy.

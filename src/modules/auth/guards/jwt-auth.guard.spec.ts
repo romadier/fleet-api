@@ -56,6 +56,15 @@ describe('JwtAuthGuard', () => {
     expect(jwtService.verifyAsync).not.toHaveBeenCalled();
   });
 
+  it('accepts the Bearer scheme in any letter case', async () => {
+    jwtService.verifyAsync.mockResolvedValue({ sub: 1, nickname: 'aivacol' });
+
+    await expect(
+      guard.canActivate(createContext(requestWithAuthorization('bearer good'))),
+    ).resolves.toBe(true);
+    expect(jwtService.verifyAsync).toHaveBeenCalledWith('good');
+  });
+
   it('rejects an invalid or expired token', async () => {
     jwtService.verifyAsync.mockRejectedValue(new Error('jwt expired'));
 

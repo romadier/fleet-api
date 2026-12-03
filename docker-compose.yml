@@ -1,3 +1,6 @@
+# Infrastructure ports are published on 127.0.0.1 only: the API and the worker
+# reach the services through the Compose network, and the host ports exist for
+# local development, so they are not reachable from other machines.
 services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
@@ -7,7 +10,7 @@ services:
       MSSQL_SA_PASSWORD: ${DB_PASSWORD:?Please provide DB_PASSWORD}
       MSSQL_MEMORY_LIMIT_MB: 2048
     ports:
-      - "${DB_PORT}:1433"
+      - "127.0.0.1:${DB_PORT}:1433"
     volumes:
       - sqlserver-data:/var/opt/mssql
     healthcheck:
@@ -33,7 +36,7 @@ services:
     image: redis:7-alpine
     container_name: fleet-redis
     ports:
-      - "${REDIS_PORT}:6379"
+      - "127.0.0.1:${REDIS_PORT}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -47,7 +50,7 @@ services:
     # a small cache is plenty for the audit log and leaves room for the rest.
     command: ["--wiredTigerCacheSizeGB", "0.5"]
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo-data:/data/db
     healthcheck:
@@ -66,8 +69,8 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?RABBITMQ_USER is required}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:

@@ -20,7 +20,12 @@ export class AuditMiddleware implements NestMiddleware {
       this.auditService.record({
         method: request.method,
         path: request.path,
-        query: { ...request.query },
+        // The query string is redacted too: a rejected request is still
+        // recorded, even if it carried a secret in the URL.
+        query: redactSensitiveFields({ ...request.query }) as Record<
+          string,
+          unknown
+        >,
         body: redactSensitiveFields(request.body ?? null),
         statusCode: response.statusCode,
         durationMs: Date.now() - startedAt,
