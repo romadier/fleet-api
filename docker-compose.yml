@@ -40,6 +40,22 @@ services:
       timeout: 3s
       retries: 5
 
+  mongo:
+    image: mongo:8
+    container_name: fleet-mongo
+    # By default MongoDB caches up to half of the available memory;
+    # a small cache is plenty for the audit log and leaves room for the rest.
+    command: ["--wiredTigerCacheSizeGB", "0.5"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   migrate:
     build: .
     image: fleet-api
@@ -66,6 +82,8 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      mongo:
+        condition: service_healthy
     env_file: .env
     # Inside the Compose network, services are reached by name on their
     # internal ports, whatever ports are published on the host.
@@ -75,8 +93,10 @@ services:
       DB_PORT: 1433
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      MONGO_URI: mongodb://mongo:27017
     ports:
       - "${PORT:-3000}:3000"
 
 volumes:
   sqlserver-data:
+  mongo-data:

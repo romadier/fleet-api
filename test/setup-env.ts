@@ -8,3 +8,4 @@ process.env.DB_NAME = databaseName.endsWith('_test')
   ? databaseName
   : `${databaseName}_test`;
 process.env.REDIS_DB = '1';
+process.env.MONGO_DB_NAME = `${process.env.MONGO_DB_NAME ?? 'fleet_audit'}_test`;

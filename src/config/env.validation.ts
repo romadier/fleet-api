@@ -11,6 +11,11 @@ export const validationSchema = Joi.object({
   REDIS_PORT: Joi.number().default(6379),
   REDIS_DB: Joi.number().integer().min(0).default(0),
   CACHE_TTL_SECONDS: Joi.number().integer().min(1).default(60),
+  MONGO_URI: Joi.string()
+    .uri({ scheme: ['mongodb', 'mongodb+srv'] })
+    .default('mongodb://localhost:27017'),
+  MONGO_DB_NAME: Joi.string().default('fleet_audit'),
+  AUDIT_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   JWT_SECRET: Joi.string().min(32).required(),
   JWT_EXPIRES_IN: Joi.string().default('1h'),
   SEED_USER_PASSWORD: Joi.string().min(8).required(),
