@@ -7,8 +7,10 @@ Backend do módulo de Gestão de Frota da Aivacol: cadastro de **marcas**, **mod
 | **Stack** | Node.js 26 · NestJS 12 · TypeORM 1 · SQL Server 2022 · Redis 7 · Jest |
 | **Autenticação** | JWT (todas as rotas protegidas, exceto o login) |
 | **Cache** | Redis nas consultas de veículos, com TTL configurável e invalidação automática |
-| **Testes** | 73 unitários + 12 de integração (e2e) |
-| **Docker** | Dockerfile multistage + Docker Compose (SQL Server, Redis, migrations, seed e API) |
+| **Auditoria** | Toda requisição registrada no MongoDB, entregue por uma fila RabbitMQ a um worker dedicado |
+| **Documentação** | Swagger interativo em `/docs` |
+| **Testes** | 83 unitários + 14 de integração (e2e) |
+| **Docker** | Dockerfile multistage + Docker Compose (SQL Server, Redis, MongoDB, RabbitMQ, migrations, seed, API e worker) |
 
 ---
 
@@ -21,6 +23,7 @@ Backend do módulo de Gestão de Frota da Aivacol: cadastro de **marcas**, **mod
 - [Endpoints](#endpoints)
 - [Regras de negócio](#regras-de-negócio)
 - [Cache com Redis](#cache-com-redis)
+- [Auditoria com RabbitMQ e MongoDB](#auditoria-com-rabbitmq-e-mongodb)
 - [Banco de dados](#banco-de-dados)
 - [Testes](#testes)
 - [Arquitetura e decisões](#arquitetura-e-decisões)
@@ -30,7 +33,7 @@ Backend do módulo de Gestão de Frota da Aivacol: cadastro de **marcas**, **mod
 
 ## Início rápido (Docker)
 
-**Requisitos:** Docker com Docker Compose, e **pelo menos 4 GB de memória** disponíveis para o Docker (o SQL Server exige no mínimo 2 GB).
+**Requisitos:** Docker com Docker Compose, e **pelo menos 4 GB de memória** disponíveis para o Docker (o SQL Server exige no mínimo 2 GB; o Compose limita o SQL Server a 2 GB e o cache do MongoDB a 0,5 GB).
 
 ```bash
 cp .env.example .env          # Windows (PowerShell): Copy-Item .env.example .env
@@ -41,10 +44,16 @@ O Compose sobe tudo na ordem certa:
 
 ```
 sqlserver (saudável) → sqlserver-init (cria os bancos) → migrate (migrations + seed) → app
-redis (saudável) ──────────────────────────────────────────────────────────────────↗
+redis (saudável) ─────────────────────────────────────────────────────────────────────↗
+rabbitmq (saudável) ──────────────────────────────────────────────────────────────────↗
+rabbitmq + mongo (saudáveis) → audit-worker
 ```
 
-A API fica disponível em **http://localhost:3000** (ou na porta definida em `PORT`).
+| Serviço | Endereço |
+|---|---|
+| API | http://localhost:3000 (ou a porta definida em `PORT`) |
+| **Swagger** | **http://localhost:3000/docs** |
+| Painel do RabbitMQ | http://localhost:15672 (usuário e senha de `RABBITMQ_USER` / `RABBITMQ_PASSWORD`) |
 
 O seed cria o usuário padrão **`aivacol`** (senha: valor de `SEED_USER_PASSWORD`, `Aivacol@123` no `.env.example`) e carrega os 30 veículos do [`seed_vehicles.json`](seed_vehicles.json), com 6 marcas e 19 modelos. Ele é idempotente: rodar de novo não duplica nada.
 
@@ -66,11 +75,12 @@ docker compose down -v        # para e apaga o banco
 
 ```bash
 cp .env.example .env
-docker compose up -d sqlserver sqlserver-init redis   # só a infraestrutura
+docker compose up -d sqlserver sqlserver-init redis rabbitmq mongo   # só a infraestrutura
 npm install
 npm run migration:run
 npm run seed
-npm run start:dev                                     # recarrega ao salvar
+npm run start:dev          # API, recarrega ao salvar
+npm run start:worker       # worker de auditoria (em outro terminal)
 ```
 
 ### Scripts
@@ -78,7 +88,8 @@ npm run start:dev                                     # recarrega ao salvar
 | Script | O que faz |
 |---|---|
 | `npm run start:dev` | API em modo watch |
-| `npm run build` / `npm run start:prod` | Compila para `dist/` e executa |
+| `npm run start:worker` | Worker de auditoria (consome a fila e grava no MongoDB) |
+| `npm run build` / `npm run start:prod` / `npm run start:worker:prod` | Compila para `dist/` e executa a API ou o worker |
 | `npm test` | Testes unitários |
 | `npm run test:e2e` | Testes de integração (precisa do Docker de pé) |
 | `npm run test:cov` | Testes unitários com relatório de cobertura |
@@ -96,6 +107,7 @@ Todas são validadas na inicialização com Joi (`src/config/env.validation.ts`)
 | Variável | Obrigatória | Padrão | Descrição |
 |---|---|---|---|
 | `PORT` | | `3000` | Porta HTTP da API |
+| `SWAGGER_ENABLED` | | `false` | Publica a documentação em `/docs`. `true` no `.env.example` |
 | `DB_HOST` | | `localhost` | Host do SQL Server |
 | `DB_PORT` | | `1433` | Porta do SQL Server |
 | `DB_USERNAME` | ✔ | | Usuário do banco |
@@ -106,6 +118,13 @@ Todas são validadas na inicialização com Joi (`src/config/env.validation.ts`)
 | `REDIS_PORT` | | `6379` | Porta do Redis |
 | `REDIS_DB` | | `0` | Banco lógico do Redis. Os testes e2e usam `1` |
 | `CACHE_TTL_SECONDS` | | `60` | Tempo de vida do cache de veículos, em segundos |
+| `RABBITMQ_HOST` | | `localhost` | Host do RabbitMQ |
+| `RABBITMQ_PORT` | | `5672` | Porta do RabbitMQ |
+| `RABBITMQ_USER` | ✔ | | Usuário do RabbitMQ (o `guest` padrão só aceita conexões locais) |
+| `RABBITMQ_PASSWORD` | ✔ | | Senha do RabbitMQ |
+| `MONGO_URI` | | `mongodb://localhost:27017` | Conexão do MongoDB (usada só pelo worker) |
+| `MONGO_DB_NAME` | | `fleet_audit` | Banco da auditoria |
+| `AUDIT_RETENTION_DAYS` | | `90` | Por quantos dias os registros de auditoria são mantidos |
 | `JWT_SECRET` | ✔ | | Chave de assinatura dos tokens, com no mínimo 32 caracteres |
 | `JWT_EXPIRES_IN` | | `1h` | Validade do token (`15m`, `1h`, `7d`...) |
 | `SEED_USER_PASSWORD` | ✔ | | Senha inicial do usuário `aivacol`, com no mínimo 8 caracteres |
@@ -139,6 +158,10 @@ curl http://localhost:3000/vehicles -H "Authorization: Bearer <accessToken>"
 ---
 
 ## Endpoints
+
+A documentação interativa fica em **`/docs`** (Swagger), com os campos, exemplos, validações e códigos de resposta de cada rota. Faça o login em `POST /auth/login`, clique em **Authorize**, cole o `accessToken` e teste as rotas pelo navegador.
+
+> A página `/docs` é a única exceção à regra "todas as rotas protegidas": ela mostra o **formato** da API, não dados. Fica desligada a menos que `SWAGGER_ENABLED=true`, para não ser exposta por engano em produção.
 
 | Método | Rota | Descrição | Sucesso |
 |---|---|---|---|
@@ -261,6 +284,30 @@ As consultas de veículos (`GET /vehicles` e `GET /vehicles/:id`) passam pelo Re
 
 ---
 
+## Auditoria com RabbitMQ e MongoDB
+
+Toda requisição é registrada: método, rota, query, corpo, status da resposta, duração, usuário, IP e user agent.
+
+```
+API ── middleware registra a requisição ──→ RabbitMQ (fila durável "audit_logs") ──→ audit-worker ──→ MongoDB
+         (publica e segue, sem esperar)                                             (processo separado)
+```
+
+- **Inclui as requisições recusadas.** A captura é um middleware, que roda antes do guard JWT; o registro é feito quando a resposta é enviada. Uma tentativa sem token aparece com `statusCode: 401` e `userId: null`.
+- **Dados sensíveis nunca são gravados.** Campos como `password` e `accessToken` são trocados por `"[REDACTED]"` em qualquer profundidade do corpo. O corpo da resposta não é registrado.
+- **A API não espera nem depende da auditoria.** Ela só publica na fila. Quem grava no MongoDB é o `audit-worker`, outro processo, com outro ponto de entrada (`src/worker.ts`) na mesma imagem Docker. A API nem conecta no MongoDB.
+- **Nenhum registro se perde.** A fila é durável e as mensagens são persistentes (sobrevivem a um restart do RabbitMQ). O worker só confirma (`ack`) uma mensagem depois de gravá-la; se o MongoDB estiver fora, a mensagem volta para a fila e é tentada de novo a cada 5 segundos. Mensagens malformadas são descartadas, para não travar a fila.
+- **Retenção automática.** Um índice TTL no MongoDB apaga os registros mais antigos que `AUDIT_RETENTION_DAYS`.
+
+Para consultar os registros:
+
+```bash
+docker exec fleet-mongo mongosh fleet_audit --quiet \
+  --eval "db.audit_logs.find({}, {_id:0}).sort({occurredAt:-1}).limit(5)"
+```
+
+---
+
 ## Banco de dados
 
 ```
@@ -280,19 +327,19 @@ users 1──N brands 1──N models 1──N vehicles
 ## Testes
 
 ```bash
-npm test             # 73 testes unitários
-npm run test:e2e     # 12 testes de integração (precisa do Docker de pé)
+npm test             # 83 testes unitários
+npm run test:e2e     # 14 testes de integração (precisa do Docker de pé)
 npm run test:cov     # cobertura
 ```
 
 | Tipo | O que cobre |
 |---|---|
 | **Regras de negócio e serviços** | `BrandsService`, `ModelsService`, `VehiclesService`, `AuthService`: unicidade, 404, 409, 422, remoção com dependentes, invalidação do cache |
-| **Infraestrutura** | `CacheService` (acerto, falha, degradação sem Redis), guard JWT, naming strategy |
-| **Validações** | RENAVAM, ano, e o DTO de veículo completo (normalização e cada campo inválido) |
-| **Integração (e2e)** | Fluxo completo pela API: login, rota sem token, criação, duplicidade, paginação, cache no Redis, invalidação após atualização e remoção |
+| **Infraestrutura** | `CacheService` (acerto, falha, degradação sem Redis), guard JWT, naming strategy, publicação e consumo da auditoria (ack, descarte de mensagem malformada, nova tentativa com o MongoDB fora) |
+| **Validações** | RENAVAM, ano, o DTO de veículo completo (normalização e cada campo inválido) e o mascaramento de dados sensíveis |
+| **Integração (e2e)** | Fluxo completo pela API: login, rota sem token, criação, duplicidade, paginação, cache no Redis, invalidação após atualização, remoção, e o que é registrado na auditoria (inclusive o 401 e a senha mascarada) |
 
-**Os testes e2e são isolados dos dados de desenvolvimento:** usam o banco `<DB_NAME>_test` (criado pelo `sqlserver-init`) e o banco lógico `1` do Redis. Antes de rodar, o schema do banco de teste é recriado a partir das próprias migrations, o que também testa as migrations. Uma trava impede a limpeza de qualquer banco cujo nome não termine em `_test`.
+**Os testes e2e são isolados dos dados de desenvolvimento:** usam o banco `<DB_NAME>_test` (criado pelo `sqlserver-init`) e o banco lógico `1` do Redis. O publicador da auditoria é substituído por um mock, para que os testes não alimentem a auditoria real. Antes de rodar, o schema do banco de teste é recriado a partir das próprias migrations, o que também testa as migrations. Uma trava impede a limpeza de qualquer banco cujo nome não termine em `_test`.
 
 ---
 
@@ -300,9 +347,11 @@ npm run test:cov     # cobertura
 
 ```
 src/
-├── main.ts
+├── main.ts                    ← ponto de entrada da API (+ Swagger)
+├── worker.ts                  ← ponto de entrada do worker de auditoria
 ├── app.module.ts              ← pipe, guard e filtro globais (APP_PIPE, APP_GUARD, APP_FILTER)
-├── config/                    ← validação das variáveis de ambiente
+├── audit-worker/              ← consumidor da fila e gravação no MongoDB
+├── config/                    ← validação das variáveis de ambiente e Swagger
 ├── database/                  ← configuração, data source, naming strategy, migrations, seed
 ├── common/                    ← o que é compartilhado entre módulos
 │   ├── cache/                 ← CacheService (Redis)
@@ -313,6 +362,7 @@ src/
 │   ├── transformers/          ← @Trim(), @NormalizeCode()
 │   └── validators/            ← @IsRenavam(), @IsVehicleYear()
 └── modules/
+    ├── audit/                 ← middleware e publicação na fila
     ├── auth/                  ← login e guard JWT
     ├── users/
     ├── brands/
@@ -342,15 +392,19 @@ src/
 | Remoção física (*hard delete*) | Uma remoção lógica manteria placa, chassi e RENAVAM ocupando as constraints de unicidade |
 | Filtro global de erros do SQL Server | Rede de segurança para condições de corrida (duas requisições simultâneas com a mesma placa): o erro de constraint vira 409 em vez de 500 |
 | Migrations e seed num serviço separado do Compose | Rodam uma única vez antes da API, mesmo com várias réplicas |
+| Auditoria entregue por fila a um worker | A API não espera nem depende do MongoDB, e os registros sobrevivem a uma queda dele. O RabbitMQ tem um papel real: desacoplar quem atende requisições de quem grava a auditoria |
+| Middleware, e não interceptor, para a auditoria | Interceptors rodam depois dos guards e não veriam as requisições recusadas (401) |
+| `@nestjs/mongoose` | Integração padrão do NestJS, com schema e índices declarados na classe |
+| Swagger pelo plugin do CLI | A documentação dos DTOs é gerada a partir dos tipos e dos comentários JSDoc, sem decorators em cada campo |
 
 ---
 
 ## Limitações e melhorias futuras
 
-- **Bônus não implementados:** mensageria (RabbitMQ) e auditoria em banco não relacional (MongoDB).
 - **Refresh token:** hoje o usuário precisa fazer login de novo quando o token expira.
 - **Limite de tentativas no login** (*rate limiting*), contra força bruta.
-- **Documentação OpenAPI/Swagger** gerada a partir dos DTOs.
+- **Fila de mensagens mortas** (*dead letter queue*) para as mensagens de auditoria descartadas, em vez de apenas registrá-las no log.
+- **Autenticação no MongoDB:** o container local roda sem usuário e senha.
 - **Usuário de banco dedicado:** a aplicação usa o `sa` do container. Em produção, um login com permissão apenas no banco da aplicação.
 - **Datas independentes do fuso do servidor:** trocar o padrão das colunas de data para `SYSUTCDATETIME()`.
 - **Nomes legíveis para as constraints** (hoje são hashes gerados pelo TypeORM), definidos pela naming strategy.
