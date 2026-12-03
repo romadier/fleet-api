@@ -5,7 +5,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { VEHICLES_CACHE_NAMESPACE } from '../../common/cache/cache.constants';
 import { CacheService } from '../../common/cache/cache.service';
 import { BrandsService } from '../brands/brands.service';
@@ -68,7 +68,7 @@ export class ModelsService {
       await this.ensureBrandExists(brandId);
     }
     if (brandId !== model.brandId || name !== model.name) {
-      await this.ensureNameIsAvailable(brandId, name);
+      await this.ensureNameIsAvailable(brandId, name, id);
     }
 
     await this.modelsRepository.update(id, { brandId, name });
@@ -98,11 +98,21 @@ export class ModelsService {
     }
   }
 
+  /**
+   * The database compares names case-insensitively, so the model being
+   * updated is excluded: otherwise renaming "Gol" to "GOL" would conflict
+   * with itself.
+   */
   private async ensureNameIsAvailable(
     brandId: number,
     name: string,
+    ignoreId?: number,
   ): Promise<void> {
-    const exists = await this.modelsRepository.existsBy({ brandId, name });
+    const exists = await this.modelsRepository.existsBy(
+      ignoreId === undefined
+        ? { brandId, name }
+        : { brandId, name, id: Not(ignoreId) },
+    );
     if (exists) {
       throw new ConflictException(
         `Model "${name}" already exists for brand ${brandId}`,

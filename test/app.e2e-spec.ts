@@ -11,6 +11,7 @@ describe('Fleet API (e2e)', () => {
   let app: INestApplication<App>;
   let redis: Redis;
   let token: string;
+  let brandId: number;
   let modelId: number;
   let vehicleId: number;
   // The audit pipeline (RabbitMQ + worker) has its own unit tests; here the
@@ -110,6 +111,7 @@ describe('Fleet API (e2e)', () => {
         .set(auth())
         .send({ name: 'Gol', brandId: brand.body.id })
         .expect(201);
+      brandId = brand.body.id;
       modelId = model.body.id;
     });
 
@@ -187,6 +189,16 @@ describe('Fleet API (e2e)', () => {
 
     it('does not remove a model that still has vehicles', async () => {
       await api().delete(`/models/${modelId}`).set(auth()).expect(409);
+    });
+
+    it('allows changing only the letter case of a brand name', async () => {
+      const response = await api()
+        .patch(`/brands/${brandId}`)
+        .set(auth())
+        .send({ name: 'VOLKSWAGEN' })
+        .expect(200);
+
+      expect(response.body.name).toBe('VOLKSWAGEN');
     });
 
     it('removes the vehicle and stops serving it from the cache', async () => {

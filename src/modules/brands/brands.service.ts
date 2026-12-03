@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { VEHICLES_CACHE_NAMESPACE } from '../../common/cache/cache.constants';
 import { CacheService } from '../../common/cache/cache.service';
 import { Model } from '../models/entities/model.entity';
@@ -50,7 +50,7 @@ export class BrandsService {
     const brand = await this.findOne(id);
 
     if (dto.name !== undefined && dto.name !== brand.name) {
-      await this.ensureNameIsAvailable(dto.name);
+      await this.ensureNameIsAvailable(dto.name, id);
     }
 
     const updated = await this.brandsRepository.save(
@@ -74,8 +74,18 @@ export class BrandsService {
     await this.brandsRepository.remove(brand);
   }
 
-  private async ensureNameIsAvailable(name: string): Promise<void> {
-    const exists = await this.brandsRepository.existsBy({ name });
+  /**
+   * The database compares names case-insensitively, so the brand being
+   * updated is excluded: otherwise renaming "Fiat" to "FIAT" would conflict
+   * with itself.
+   */
+  private async ensureNameIsAvailable(
+    name: string,
+    ignoreId?: number,
+  ): Promise<void> {
+    const exists = await this.brandsRepository.existsBy(
+      ignoreId === undefined ? { name } : { name, id: Not(ignoreId) },
+    );
     if (exists) {
       throw new ConflictException(`Brand "${name}" already exists`);
     }

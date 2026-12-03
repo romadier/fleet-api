@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { Not } from 'typeorm';
 import { VEHICLES_CACHE_NAMESPACE } from '../../common/cache/cache.constants';
 import { CacheService } from '../../common/cache/cache.service';
 import { Model } from '../models/entities/model.entity';
@@ -76,6 +77,15 @@ describe('BrandsService', () => {
       await service.update(1, { name: 'Fiat' });
 
       expect(brandsRepository.existsBy).not.toHaveBeenCalled();
+    });
+
+    it('excludes the brand itself when checking the new name', async () => {
+      await service.update(1, { name: 'FIAT' });
+
+      expect(brandsRepository.existsBy).toHaveBeenCalledWith({
+        name: 'FIAT',
+        id: Not(1),
+      });
     });
 
     it('rejects a new name that is already in use', async () => {

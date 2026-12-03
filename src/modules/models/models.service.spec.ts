@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { Not } from 'typeorm';
 import { VEHICLES_CACHE_NAMESPACE } from '../../common/cache/cache.constants';
 import { CacheService } from '../../common/cache/cache.service';
 import { BrandsService } from '../brands/brands.service';
@@ -107,6 +108,7 @@ describe('ModelsService', () => {
       expect(modelsRepository.existsBy).toHaveBeenCalledWith({
         brandId: 2,
         name: 'Gol',
+        id: Not(1),
       });
     });
 
