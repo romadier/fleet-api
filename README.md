@@ -1,132 +1,357 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Fleet API — Gestão de Frota
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Backend do módulo de Gestão de Frota da Aivacol: cadastro de **marcas**, **modelos** e **veículos**, com autenticação JWT, cache em Redis e testes automatizados.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+| | |
+|---|---|
+| **Stack** | Node.js 26 · NestJS 12 · TypeORM 1 · SQL Server 2022 · Redis 7 · Jest |
+| **Autenticação** | JWT (todas as rotas protegidas, exceto o login) |
+| **Cache** | Redis nas consultas de veículos, com TTL configurável e invalidação automática |
+| **Testes** | 73 unitários + 12 de integração (e2e) |
+| **Docker** | Dockerfile multistage + Docker Compose (SQL Server, Redis, migrations, seed e API) |
 
-## Description
+---
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Sumário
 
-## Project setup
+- [Início rápido (Docker)](#início-rápido-docker)
+- [Desenvolvimento local](#desenvolvimento-local)
+- [Variáveis de ambiente](#variáveis-de-ambiente)
+- [Autenticação](#autenticação)
+- [Endpoints](#endpoints)
+- [Regras de negócio](#regras-de-negócio)
+- [Cache com Redis](#cache-com-redis)
+- [Banco de dados](#banco-de-dados)
+- [Testes](#testes)
+- [Arquitetura e decisões](#arquitetura-e-decisões)
+- [Limitações e melhorias futuras](#limitações-e-melhorias-futuras)
 
-```bash
-$ npm install
-```
+---
 
-## Compile and run the project
+## Início rápido (Docker)
 
-```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
-```
-
-## Run tests
+**Requisitos:** Docker com Docker Compose, e **pelo menos 4 GB de memória** disponíveis para o Docker (o SQL Server exige no mínimo 2 GB).
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+cp .env.example .env          # Windows (PowerShell): Copy-Item .env.example .env
+docker compose up -d --build
 ```
 
-## Deployment
+O Compose sobe tudo na ordem certa:
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+```
+sqlserver (saudável) → sqlserver-init (cria os bancos) → migrate (migrations + seed) → app
+redis (saudável) ──────────────────────────────────────────────────────────────────↗
+```
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+A API fica disponível em **http://localhost:3000** (ou na porta definida em `PORT`).
+
+O seed cria o usuário padrão **`aivacol`** (senha: valor de `SEED_USER_PASSWORD`, `Aivacol@123` no `.env.example`) e carrega os 30 veículos do [`seed_vehicles.json`](seed_vehicles.json), com 6 marcas e 19 modelos. Ele é idempotente: rodar de novo não duplica nada.
+
+Para acompanhar ou parar:
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+docker compose logs -f app    # logs da API
+docker compose down           # para os containers (mantém os dados)
+docker compose down -v        # para e apaga o banco
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+---
 
-## Observability
+## Desenvolvimento local
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+**Requisitos:** Node.js **24.11+** (o projeto usa 26, veja `.node-version`) e Docker para o SQL Server e o Redis.
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
+> O enunciado pede Node 18+, mas as versões atuais do NestJS 12 e do TypeORM 1 exigem mais. O Jest só consegue carregar o NestJS 12 (distribuído como ES Module) a partir do Node 24.9.
 
 ```bash
-$ npx @nestjs/observe link
+cp .env.example .env
+docker compose up -d sqlserver sqlserver-init redis   # só a infraestrutura
+npm install
+npm run migration:run
+npm run seed
+npm run start:dev                                     # recarrega ao salvar
 ```
 
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
+### Scripts
 
-Or do it by hand:
+| Script | O que faz |
+|---|---|
+| `npm run start:dev` | API em modo watch |
+| `npm run build` / `npm run start:prod` | Compila para `dist/` e executa |
+| `npm test` | Testes unitários |
+| `npm run test:e2e` | Testes de integração (precisa do Docker de pé) |
+| `npm run test:cov` | Testes unitários com relatório de cobertura |
+| `npm run lint` / `npm run format` | Oxlint / Prettier |
+| `npm run migration:generate -- src/database/migrations/<Nome>` | Gera uma migration a partir das entidades |
+| `npm run migration:run` / `migration:revert` / `migration:show` | Aplica, desfaz a última ou lista as migrations |
+| `npm run seed` | Cria o usuário padrão e carrega o `seed_vehicles.json` |
+
+---
+
+## Variáveis de ambiente
+
+Todas são validadas na inicialização com Joi (`src/config/env.validation.ts`): se faltar uma obrigatória ou um valor for inválido, a aplicação **não sobe** e informa o motivo.
+
+| Variável | Obrigatória | Padrão | Descrição |
+|---|---|---|---|
+| `PORT` | | `3000` | Porta HTTP da API |
+| `DB_HOST` | | `localhost` | Host do SQL Server |
+| `DB_PORT` | | `1433` | Porta do SQL Server |
+| `DB_USERNAME` | ✔ | | Usuário do banco |
+| `DB_PASSWORD` | ✔ | | Senha do banco (o SQL Server exige senha forte) |
+| `DB_NAME` | ✔ | | Nome do banco. Os testes e2e usam `<DB_NAME>_test` |
+| `DB_TRUST_SERVER_CERTIFICATE` | | `false` | Aceitar certificado TLS autoassinado. `true` só para o container local |
+| `REDIS_HOST` | | `localhost` | Host do Redis |
+| `REDIS_PORT` | | `6379` | Porta do Redis |
+| `REDIS_DB` | | `0` | Banco lógico do Redis. Os testes e2e usam `1` |
+| `CACHE_TTL_SECONDS` | | `60` | Tempo de vida do cache de veículos, em segundos |
+| `JWT_SECRET` | ✔ | | Chave de assinatura dos tokens, com no mínimo 32 caracteres |
+| `JWT_EXPIRES_IN` | | `1h` | Validade do token (`15m`, `1h`, `7d`...) |
+| `SEED_USER_PASSWORD` | ✔ | | Senha inicial do usuário `aivacol`, com no mínimo 8 caracteres |
+
+Os valores do `.env.example` servem para rodar localmente. Em produção, use credenciais próprias, um `JWT_SECRET` aleatório (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) e um gerenciador de segredos.
+
+---
+
+## Autenticação
 
 ```bash
-$ npm install @nestjs/observe
+curl -X POST http://localhost:3000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"nickname":"aivacol","password":"Aivacol@123"}'
 ```
 
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
+```json
+{ "accessToken": "eyJhbGciOi...", "tokenType": "Bearer", "expiresIn": "1h" }
+```
 
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
+Envie o token em todas as outras requisições:
 
-## Resources
+```bash
+curl http://localhost:3000/vehicles -H "Authorization: Bearer <accessToken>"
+```
 
-Check out a few resources that may come in handy when working with NestJS:
+- **Todas as rotas exigem token**, exceto `POST /auth/login`. A proteção é um guard global: uma rota nova já nasce protegida.
+- Usuário inexistente e senha errada devolvem **a mesma resposta** (`401 Invalid credentials`) e levam o mesmo tempo, para não revelar quais nicknames existem.
+- O responsável (`created_by`) de cada registro vem **do token**. Um `createdById` enviado no corpo é recusado com 400.
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+---
 
-## Support
+## Endpoints
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+| Método | Rota | Descrição | Sucesso |
+|---|---|---|---|
+| `POST` | `/auth/login` | Troca credenciais por um token | 200 |
+| `POST` | `/brands` | Cria uma marca | 201 |
+| `GET` | `/brands` | Lista as marcas | 200 |
+| `GET` | `/brands/:id` | Consulta uma marca | 200 |
+| `PATCH` | `/brands/:id` | Atualiza uma marca | 200 |
+| `DELETE` | `/brands/:id` | Remove uma marca | 204 |
+| `POST` | `/models` | Cria um modelo | 201 |
+| `GET` | `/models?brandId=` | Lista os modelos (filtro opcional por marca) | 200 |
+| `GET` | `/models/:id` | Consulta um modelo | 200 |
+| `PATCH` | `/models/:id` | Atualiza um modelo | 200 |
+| `DELETE` | `/models/:id` | Remove um modelo | 204 |
+| `POST` | `/vehicles` | Registra um veículo | 201 |
+| `GET` | `/vehicles` | Lista os veículos (paginado, com filtros) | 200 |
+| `GET` | `/vehicles/:id` | Consulta um veículo | 200 |
+| `PATCH` | `/vehicles/:id` | Atualiza um veículo | 200 |
+| `DELETE` | `/vehicles/:id` | Remove um veículo | 204 |
 
-## Stay in touch
+As atualizações usam `PATCH`: só os campos enviados mudam.
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+### Veículos
 
-## License
+```json
+POST /vehicles
+{
+  "licensePlate": "ABC-1D23",
+  "chassis": "9BWZZZ377VT004251",
+  "renavam": "26542351165",
+  "year": 2024,
+  "modelId": 1
+}
+```
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+A resposta traz o veículo com o modelo e a marca:
+
+```json
+{
+  "id": 31,
+  "licensePlate": "ABC1D23",
+  "chassis": "9BWZZZ377VT004251",
+  "renavam": "26542351165",
+  "year": 2024,
+  "modelId": 1,
+  "model": { "id": 1, "name": "Gol", "brandId": 1, "brand": { "id": 1, "name": "Volkswagen" } },
+  "createdById": 1,
+  "createdAt": "2026-12-03T03:20:11.120Z",
+  "updatedAt": "2026-12-03T03:20:11.120Z"
+}
+```
+
+**Listagem:** `GET /vehicles?page=1&limit=20&brandId=1&modelId=2&year=2020`
+
+| Parâmetro | Padrão | Descrição |
+|---|---|---|
+| `page` | `1` | Página |
+| `limit` | `20` | Itens por página (máximo `100`) |
+| `brandId`, `modelId`, `year` | | Filtros opcionais |
+
+```json
+{ "data": [ ... ], "meta": { "page": 1, "limit": 20, "total": 30, "totalPages": 2 } }
+```
+
+### Erros
+
+Todos os erros seguem o mesmo formato:
+
+```json
+{ "statusCode": 409, "error": "Conflict", "message": "A vehicle with the same licensePlate, renavam already exists" }
+```
+
+| Código | Quando |
+|---|---|
+| **400** | Corpo, parâmetro ou filtro inválido, ou campo não permitido no corpo |
+| **401** | Token ausente, inválido ou expirado, ou credenciais inválidas |
+| **404** | O recurso da URL não existe (`/vehicles/999`) |
+| **409** | Conflito: valor duplicado ou remoção de registro com dependentes |
+| **422** | O corpo é válido, mas aponta para uma marca ou um modelo inexistente |
+
+---
+
+## Regras de negócio
+
+**Marcas**
+- Nome único, sem diferenciar maiúsculas e minúsculas (`Fiat` = `fiat`).
+- Uma marca com modelos não pode ser removida (409).
+
+**Modelos**
+- A marca precisa existir (422).
+- Nome único **dentro da marca**: duas marcas podem ter modelos com o mesmo nome.
+- Um modelo com veículos não pode ser removido (409).
+
+**Veículos**
+- O modelo precisa existir (422).
+- Placa, chassi e RENAVAM são únicos. O 409 informa **quais** campos já estão em uso.
+- **Placa:** formato antigo (`ABC1234`) ou Mercosul (`ABC1D23`). É normalizada antes de validar e salvar: `abc-1d23` vira `ABC1D23`.
+- **Chassi:** 17 caracteres, sem as letras I, O e Q (padrão VIN). Normalizado para maiúsculas.
+- **RENAVAM:** 11 dígitos, com **dígito verificador válido**. Guardado como texto para preservar zeros à esquerda.
+- **Ano:** de 1900 até o ano seguinte ao atual. O limite é calculado a cada validação, então continua correto na virada do ano.
+
+**Todos os registros** têm `created_at`, `updated_at` e `created_by`.
+
+---
+
+## Cache com Redis
+
+As consultas de veículos (`GET /vehicles` e `GET /vehicles/:id`) passam pelo Redis no padrão *cache-aside*: se a consulta está no cache, é devolvida sem tocar no banco; senão, é buscada no SQL Server e guardada com o TTL de `CACHE_TTL_SECONDS`.
+
+**Invalidação por versão.** Cada chave inclui a versão do namespace (`vehicles:v3:list:limit=20&page=1`). Criar, atualizar ou remover um veículo incrementa a versão (`INCR`, atômico): todas as consultas anteriores, de qualquer página ou filtro, deixam de ser lidas de uma vez, e as chaves antigas expiram sozinhas pelo TTL. A invalidação custa uma única operação, independentemente de quantas chaves existam.
+
+**Marcas e modelos também invalidam.** A resposta de um veículo traz o modelo e a marca, então renomear um deles também invalida o cache de veículos, para não servir nomes desatualizados.
+
+**Detalhes:**
+- Os parâmetros da listagem são ordenados na chave: `?page=2&brandId=1` e `?brandId=1&page=2` usam o mesmo cache.
+- Respostas de erro (como o 404) não são guardadas.
+- Escritas nunca consultam o cache para decidir algo: a existência do veículo é sempre verificada no banco.
+
+**Se o Redis cair, a API continua funcionando.** Os erros do Redis são registrados no log e a consulta vai direto ao banco. Uma invalidação que falhe durante a queda pode deixar dados antigos no cache por até `CACHE_TTL_SECONDS` depois que o Redis voltar.
+
+---
+
+## Banco de dados
+
+```
+users 1──N brands 1──N models 1──N vehicles
+  └── created_by (FK) em brands, models e vehicles
+```
+
+- **Migrations** em `src/database/migrations`, geradas a partir das entidades. O schema nunca é alterado automaticamente (`synchronize: false`).
+- **Colunas em `snake_case`** (`license_plate`, `created_at`) por uma naming strategy própria (`src/database/snake-naming.strategy.ts`), enquanto o código usa `camelCase`.
+- **Chaves estrangeiras com `NO ACTION`:** o banco recusa remover um registro com dependentes, em vez de apagar em cascata. O service verifica antes e devolve um 409 claro.
+- **Índices:** unicidade em placa, chassi, RENAVAM, nome da marca e no par (marca, nome) do modelo. Índice em `vehicles.model_id`.
+- **Uma configuração só** (`src/database/database.config.ts`) é usada pela API e pelo CLI de migrations, que rodam em processos diferentes.
+- **Datas em UTC:** o driver lê as datas como UTC (`useUTC: true`). Isso pressupõe que o SQL Server rode em UTC, o padrão do container.
+
+---
+
+## Testes
+
+```bash
+npm test             # 73 testes unitários
+npm run test:e2e     # 12 testes de integração (precisa do Docker de pé)
+npm run test:cov     # cobertura
+```
+
+| Tipo | O que cobre |
+|---|---|
+| **Regras de negócio e serviços** | `BrandsService`, `ModelsService`, `VehiclesService`, `AuthService`: unicidade, 404, 409, 422, remoção com dependentes, invalidação do cache |
+| **Infraestrutura** | `CacheService` (acerto, falha, degradação sem Redis), guard JWT, naming strategy |
+| **Validações** | RENAVAM, ano, e o DTO de veículo completo (normalização e cada campo inválido) |
+| **Integração (e2e)** | Fluxo completo pela API: login, rota sem token, criação, duplicidade, paginação, cache no Redis, invalidação após atualização e remoção |
+
+**Os testes e2e são isolados dos dados de desenvolvimento:** usam o banco `<DB_NAME>_test` (criado pelo `sqlserver-init`) e o banco lógico `1` do Redis. Antes de rodar, o schema do banco de teste é recriado a partir das próprias migrations, o que também testa as migrations. Uma trava impede a limpeza de qualquer banco cujo nome não termine em `_test`.
+
+---
+
+## Arquitetura e decisões
+
+```
+src/
+├── main.ts
+├── app.module.ts              ← pipe, guard e filtro globais (APP_PIPE, APP_GUARD, APP_FILTER)
+├── config/                    ← validação das variáveis de ambiente
+├── database/                  ← configuração, data source, naming strategy, migrations, seed
+├── common/                    ← o que é compartilhado entre módulos
+│   ├── cache/                 ← CacheService (Redis)
+│   ├── decorators/            ← @Public(), @CurrentUser()
+│   ├── dto/                   ← paginação
+│   ├── entities/              ← TimestampedEntity, AuditableEntity
+│   ├── filters/               ← tradução de erros do SQL Server
+│   ├── transformers/          ← @Trim(), @NormalizeCode()
+│   └── validators/            ← @IsRenavam(), @IsVehicleYear()
+└── modules/
+    ├── auth/                  ← login e guard JWT
+    ├── users/
+    ├── brands/
+    ├── models/
+    └── vehicles/              ← controller, service, DTOs, entidade e testes juntos
+```
+
+**Módulos por funcionalidade, no padrão do NestJS.** O domínio é essencialmente CRUD com regras pontuais, então uma Clean Architecture completa (camadas de domínio, aplicação e infraestrutura, com entidades duplicadas e mapeamentos) acrescentaria muito código sem resolver um problema real. A separação de responsabilidades é mantida por regras:
+
+- Controllers só recebem, delegam e devolvem. Toda regra de negócio fica nos services.
+- O que entra pela API é validado em DTOs, nunca direto nas entidades.
+- Services lançam exceções com significado (`NotFoundException`, `ConflictException`...), e o Nest as converte em respostas HTTP.
+- Cada módulo é dono dos seus dados e exporta só o que os outros podem usar. Dependências circulares entre módulos foram evitadas.
+
+**Outras decisões:**
+
+| Decisão | Motivo |
+|---|---|
+| `INT IDENTITY` como chave primária | Tipo nativo, menor e mais rápido em índices e joins no SQL Server. A API é autenticada, então IDs sequenciais não dão acesso a nada |
+| `created_by` como FK para `users` | O banco garante a integridade. Duas classes base (`TimestampedEntity` para `users`, `AuditableEntity` para o resto) evitam que o primeiro usuário precise apontar para si mesmo |
+| Naming strategy própria | O pacote `typeorm-naming-strategies` não suporta o TypeORM 1.x e está sem manutenção |
+| Guard JWT próprio, sem Passport | Um guard de poucas linhas com `@nestjs/jwt` faz o necessário, sem três dependências a mais |
+| `bcryptjs` | Mesmo algoritmo do `bcrypt`, em JavaScript puro: instala sem compilar código nativo |
+| `ioredis` com `CacheService` próprio | As versões atuais de `@nestjs/cache-manager` e `@keyv/redis` são incompatíveis entre si, e o `INCR` atômico é essencial para a invalidação por versão |
+| `PATCH` com `PartialType` | Atualização parcial, com as mesmas validações da criação |
+| Paginação por offset | Mostra o total e permite ir a qualquer página. Limite máximo de 100 itens |
+| Remoção física (*hard delete*) | Uma remoção lógica manteria placa, chassi e RENAVAM ocupando as constraints de unicidade |
+| Filtro global de erros do SQL Server | Rede de segurança para condições de corrida (duas requisições simultâneas com a mesma placa): o erro de constraint vira 409 em vez de 500 |
+| Migrations e seed num serviço separado do Compose | Rodam uma única vez antes da API, mesmo com várias réplicas |
+
+---
+
+## Limitações e melhorias futuras
+
+- **Bônus não implementados:** mensageria (RabbitMQ) e auditoria em banco não relacional (MongoDB).
+- **Refresh token:** hoje o usuário precisa fazer login de novo quando o token expira.
+- **Limite de tentativas no login** (*rate limiting*), contra força bruta.
+- **Documentação OpenAPI/Swagger** gerada a partir dos DTOs.
+- **Usuário de banco dedicado:** a aplicação usa o `sa` do container. Em produção, um login com permissão apenas no banco da aplicação.
+- **Datas independentes do fuso do servidor:** trocar o padrão das colunas de data para `SYSUTCDATETIME()`.
+- **Nomes legíveis para as constraints** (hoje são hashes gerados pelo TypeORM), definidos pela naming strategy.
+- **Health check** (`GET /health`) para o Docker e balanceadores de carga.
