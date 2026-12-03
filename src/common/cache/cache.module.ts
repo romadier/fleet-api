@@ -14,6 +14,7 @@ import { CacheService } from './cache.service';
         const client = new Redis({
           host: configService.getOrThrow<string>('REDIS_HOST'),
           port: configService.getOrThrow<number>('REDIS_PORT'),
+          db: configService.getOrThrow<number>('REDIS_DB'),
           // Fail fast instead of queueing commands while Redis is down,
           // so requests fall back to the database without waiting.
           enableOfflineQueue: false,
