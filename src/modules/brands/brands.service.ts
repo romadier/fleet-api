@@ -5,6 +5,8 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { VEHICLES_CACHE_NAMESPACE } from '../../common/cache/cache.constants';
+import { CacheService } from '../../common/cache/cache.service';
 import { Model } from '../models/entities/model.entity';
 import { CreateBrandDto } from './dto/create-brand.dto';
 import { UpdateBrandDto } from './dto/update-brand.dto';
@@ -17,6 +19,7 @@ export class BrandsService {
     private readonly brandsRepository: Repository<Brand>,
     @InjectRepository(Model)
     private readonly modelsRepository: Repository<Model>,
+    private readonly cacheService: CacheService,
   ) {}
 
   async create(dto: CreateBrandDto, userId: number): Promise<Brand> {
@@ -50,7 +53,12 @@ export class BrandsService {
       await this.ensureNameIsAvailable(dto.name);
     }
 
-    return this.brandsRepository.save(this.brandsRepository.merge(brand, dto));
+    const updated = await this.brandsRepository.save(
+      this.brandsRepository.merge(brand, dto),
+    );
+    // Vehicles embed their model's brand, so cached vehicles would show stale data.
+    await this.cacheService.invalidate(VEHICLES_CACHE_NAMESPACE);
+    return updated;
   }
 
   async remove(id: number): Promise<void> {

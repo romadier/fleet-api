@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, Repository } from 'typeorm';
+import { VEHICLES_CACHE_NAMESPACE } from '../../common/cache/cache.constants';
+import { CacheService } from '../../common/cache/cache.service';
 import { Paginated } from '../../common/interfaces/paginated.interface';
 import { ModelsService } from '../models/models.service';
 import { CreateVehicleDto } from './dto/create-vehicle.dto';
@@ -16,12 +18,22 @@ import { Vehicle } from './entities/vehicle.entity';
 const UNIQUE_FIELDS = ['licensePlate', 'chassis', 'renavam'] as const;
 type UniqueFields = Partial<Pick<Vehicle, (typeof UNIQUE_FIELDS)[number]>>;
 
+/** Builds the same key for the same filters, whatever their order in the URL. */
+function toCacheKey(query: FindVehiclesQueryDto): string {
+  return Object.entries(query)
+    .filter(([, value]) => value !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}=${String(value)}`)
+    .join('&');
+}
+
 @Injectable()
 export class VehiclesService {
   constructor(
     @InjectRepository(Vehicle)
     private readonly vehiclesRepository: Repository<Vehicle>,
     private readonly modelsService: ModelsService,
+    private readonly cacheService: CacheService,
   ) {}
 
   async create(dto: CreateVehicleDto, userId: number): Promise<Vehicle> {
@@ -31,10 +43,29 @@ export class VehiclesService {
     const vehicle = await this.vehiclesRepository.save(
       this.vehiclesRepository.create({ ...dto, createdById: userId }),
     );
+    await this.cacheService.invalidate(VEHICLES_CACHE_NAMESPACE);
     return this.findOne(vehicle.id);
   }
 
-  async findAll(query: FindVehiclesQueryDto): Promise<Paginated<Vehicle>> {
+  findAll(query: FindVehiclesQueryDto): Promise<Paginated<Vehicle>> {
+    return this.cacheService.getOrSet(
+      VEHICLES_CACHE_NAMESPACE,
+      `list:${toCacheKey(query)}`,
+      () => this.findAllFromDatabase(query),
+    );
+  }
+
+  findOne(id: number): Promise<Vehicle> {
+    return this.cacheService.getOrSet(
+      VEHICLES_CACHE_NAMESPACE,
+      `id:${id}`,
+      () => this.findOneFromDatabase(id),
+    );
+  }
+
+  private async findAllFromDatabase(
+    query: FindVehiclesQueryDto,
+  ): Promise<Paginated<Vehicle>> {
     const { page, limit, modelId, brandId, year } = query;
 
     const where: FindOptionsWhere<Vehicle> = {};
@@ -56,7 +87,7 @@ export class VehiclesService {
     };
   }
 
-  async findOne(id: number): Promise<Vehicle> {
+  private async findOneFromDatabase(id: number): Promise<Vehicle> {
     const vehicle = await this.vehiclesRepository.findOne({
       where: { id },
       relations: { model: { brand: true } },
@@ -68,7 +99,7 @@ export class VehiclesService {
   }
 
   async update(id: number, dto: UpdateVehicleDto): Promise<Vehicle> {
-    await this.findOne(id);
+    await this.findOneFromDatabase(id);
 
     if (dto.modelId !== undefined) {
       await this.ensureModelExists(dto.modelId);
@@ -77,13 +108,15 @@ export class VehiclesService {
 
     if (Object.keys(dto).length > 0) {
       await this.vehiclesRepository.update(id, dto);
+      await this.cacheService.invalidate(VEHICLES_CACHE_NAMESPACE);
     }
     return this.findOne(id);
   }
 
   async remove(id: number): Promise<void> {
-    const vehicle = await this.findOne(id);
+    const vehicle = await this.findOneFromDatabase(id);
     await this.vehiclesRepository.remove(vehicle);
+    await this.cacheService.invalidate(VEHICLES_CACHE_NAMESPACE);
   }
 
   private async ensureModelExists(modelId: number): Promise<void> {
