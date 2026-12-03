@@ -8,7 +8,8 @@ import { UsersModule } from './modules/users/users.module';
 import { BrandsModule } from './modules/brands/brands.module';
 import { ModelsModule } from './modules/models/models.module';
 import { AuthModule } from './modules/auth/auth.module';
-import { APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { DatabaseExceptionFilter } from './common/filters/database-exception.filter';
 import { ValidationPipe } from '@nestjs/common';
 
 @Module({
@@ -32,6 +33,7 @@ import { ValidationPipe } from '@nestjs/common';
   ],
   controllers: [],
   providers: [
+    { provide: APP_FILTER, useClass: DatabaseExceptionFilter },
     {
       provide: APP_PIPE,
       useValue: new ValidationPipe({

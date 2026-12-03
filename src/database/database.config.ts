@@ -14,6 +14,7 @@ export function buildDataSourceOptions(get: EnvReader): DataSourceOptions {
     database: get<string>('DB_NAME'),
     options: {
       trustServerCertificate: get<boolean>('DB_TRUST_SERVER_CERTIFICATE'),
+      useUTC: true,
     },
     synchronize: false,
   };

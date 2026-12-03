@@ -1,0 +1,75 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Model } from '../models/entities/model.entity';
+import { CreateBrandDto } from './dto/create-brand.dto';
+import { UpdateBrandDto } from './dto/update-brand.dto';
+import { Brand } from './entities/brand.entity';
+
+@Injectable()
+export class BrandsService {
+  constructor(
+    @InjectRepository(Brand)
+    private readonly brandsRepository: Repository<Brand>,
+    @InjectRepository(Model)
+    private readonly modelsRepository: Repository<Model>,
+  ) {}
+
+  async create(dto: CreateBrandDto, userId: number): Promise<Brand> {
+    await this.ensureNameIsAvailable(dto.name);
+
+    return this.brandsRepository.save(
+      this.brandsRepository.create({ ...dto, createdById: userId }),
+    );
+  }
+
+  findAll(): Promise<Brand[]> {
+    return this.brandsRepository.find({ order: { name: 'ASC' } });
+  }
+
+  async findOne(id: number): Promise<Brand> {
+    const brand = await this.brandsRepository.findOneBy({ id });
+    if (!brand) {
+      throw new NotFoundException(`Brand ${id} not found`);
+    }
+    return brand;
+  }
+
+  exists(id: number): Promise<boolean> {
+    return this.brandsRepository.existsBy({ id });
+  }
+
+  async update(id: number, dto: UpdateBrandDto): Promise<Brand> {
+    const brand = await this.findOne(id);
+
+    if (dto.name !== undefined && dto.name !== brand.name) {
+      await this.ensureNameIsAvailable(dto.name);
+    }
+
+    return this.brandsRepository.save(this.brandsRepository.merge(brand, dto));
+  }
+
+  async remove(id: number): Promise<void> {
+    const brand = await this.findOne(id);
+
+    const hasModels = await this.modelsRepository.existsBy({ brandId: id });
+    if (hasModels) {
+      throw new ConflictException(
+        `Brand ${id} has models and cannot be removed`,
+      );
+    }
+
+    await this.brandsRepository.remove(brand);
+  }
+
+  private async ensureNameIsAvailable(name: string): Promise<void> {
+    const exists = await this.brandsRepository.existsBy({ name });
+    if (exists) {
+      throw new ConflictException(`Brand "${name}" already exists`);
+    }
+  }
+}
