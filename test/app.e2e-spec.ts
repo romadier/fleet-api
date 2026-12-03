@@ -5,6 +5,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { REDIS_CLIENT } from '../src/common/cache/cache.constants';
+import { AuditService } from '../src/modules/audit/audit.service';
 
 describe('Fleet API (e2e)', () => {
   let app: INestApplication<App>;
@@ -12,6 +13,9 @@ describe('Fleet API (e2e)', () => {
   let token: string;
   let modelId: number;
   let vehicleId: number;
+  // The audit pipeline (RabbitMQ + worker) has its own unit tests; here the
+  // publisher is replaced so the e2e tests can check what the API records.
+  const auditService = { record: jest.fn() };
 
   const vehicle = {
     licensePlate: 'abc-1d23',
@@ -26,7 +30,10 @@ describe('Fleet API (e2e)', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(AuditService)
+      .useValue(auditService)
+      .compile();
 
     app = moduleRef.createNestApplication();
     await app.init();
@@ -42,6 +49,21 @@ describe('Fleet API (e2e)', () => {
   describe('authentication', () => {
     it('rejects requests without a token', async () => {
       await api().get('/vehicles').expect(401);
+    });
+
+    it('audits rejected requests too', async () => {
+      auditService.record.mockClear();
+
+      await api().get('/vehicles').expect(401);
+
+      expect(auditService.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'GET',
+          path: '/vehicles',
+          statusCode: 401,
+          userId: null,
+        }),
+      );
     });
 
     it('rejects invalid credentials', async () => {
@@ -62,6 +84,17 @@ describe('Fleet API (e2e)', () => {
 
       expect(response.body).toMatchObject({ tokenType: 'Bearer' });
       token = response.body.accessToken;
+    });
+
+    it('never records the password in the audit log', () => {
+      const loginEntry = auditService.record.mock.calls
+        .map(([entry]: [{ path: string; body: unknown }]) => entry)
+        .find((entry) => entry.path === '/auth/login');
+
+      expect(loginEntry?.body).toEqual({
+        nickname: 'aivacol',
+        password: '[REDACTED]',
+      });
     });
   });
 

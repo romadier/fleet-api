@@ -1,26 +1,25 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ClientProxy } from '@nestjs/microservices';
+import { AUDIT_CLIENT, AUDIT_LOG_CREATED } from './audit.constants';
 import { AuditEntry } from './audit-entry.interface';
-import { AuditLog } from './schemas/audit-log.schema';
 
 @Injectable()
 export class AuditService {
   private readonly logger = new Logger(AuditService.name);
 
-  constructor(
-    @InjectModel(AuditLog.name)
-    private readonly auditLogModel: Model<AuditLog>,
-  ) {}
+  constructor(@Inject(AUDIT_CLIENT) private readonly client: ClientProxy) {}
 
   /**
-   * Fire-and-forget: the request never waits for the audit log, and a failure
-   * to write it is logged instead of affecting the response.
+   * Publishes the entry to RabbitMQ and returns immediately: the audit worker
+   * stores it in MongoDB. A publishing failure is logged and never affects the
+   * response.
    */
   record(entry: AuditEntry): void {
-    this.auditLogModel.create(entry).catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`Failed to write audit log: ${message}`);
+    this.client.emit(AUDIT_LOG_CREATED, entry).subscribe({
+      error: (error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`Failed to publish audit log: ${message}`);
+      },
     });
   }
 }

@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { buildDataSourceOptions } from './database/database.config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { validationSchema } from './config/env.validation';
+import { configModuleOptions } from './config/config-module.options';
 import { VehiclesModule } from './modules/vehicles/vehicles.module';
 import { UsersModule } from './modules/users/users.module';
 import { BrandsModule } from './modules/brands/brands.module';
@@ -15,10 +15,7 @@ import { ValidationPipe } from '@nestjs/common';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({
-      isGlobal: true,
-      validationSchema: validationSchema,
-    }),
+    ConfigModule.forRoot(configModuleOptions),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
