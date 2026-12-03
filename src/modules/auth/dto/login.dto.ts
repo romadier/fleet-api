@@ -1,6 +1,13 @@
-import { IsString, IsNotEmpty } from 'class-validator';
+import { IsNotEmpty, IsString } from 'class-validator';
 
 export class LoginDto {
-  @IsString() @IsNotEmpty() nickname: string;
-  @IsString() @IsNotEmpty() password: string;
+  /** @example aivacol */
+  @IsString()
+  @IsNotEmpty()
+  nickname: string;
+
+  /** @example Aivacol@123 */
+  @IsString()
+  @IsNotEmpty()
+  password: string;
 }

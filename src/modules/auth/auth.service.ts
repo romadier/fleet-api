@@ -3,14 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { UsersService } from '../users/users.service';
+import { AccessTokenDto } from './dto/access-token.dto';
 import { LoginDto } from './dto/login.dto';
 import { JwtPayload } from './interfaces/jwt-payload.interface';
-
-export interface AccessTokenResponse {
-  accessToken: string;
-  tokenType: 'Bearer';
-  expiresIn: string;
-}
 
 // Hash of a random value, compared when the user does not exist so that
 // both failure paths take the same time and nicknames cannot be guessed.
@@ -25,7 +20,7 @@ export class AuthService {
     private readonly configService: ConfigService,
   ) {}
 
-  async login({ nickname, password }: LoginDto): Promise<AccessTokenResponse> {
+  async login({ nickname, password }: LoginDto): Promise<AccessTokenDto> {
     const user =
       await this.usersService.findByNicknameWithPasswordHash(nickname);
 
