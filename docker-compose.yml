@@ -40,5 +40,43 @@ services:
       timeout: 3s
       retries: 5
 
+  migrate:
+    build: .
+    image: fleet-api
+    depends_on:
+      sqlserver-init:
+        condition: service_completed_successfully
+    env_file: .env
+    environment:
+      DB_HOST: sqlserver
+      DB_PORT: 1433
+    # Applies pending migrations, then loads seed_vehicles.json (idempotent).
+    command:
+      - sh
+      - -c
+      - node node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js && node dist/database/seeds/seed.js
+    restart: "no"
+
+  app:
+    build: .
+    image: fleet-api
+    container_name: fleet-api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    env_file: .env
+    # Inside the Compose network, services are reached by name on their
+    # internal ports, whatever ports are published on the host.
+    environment:
+      PORT: 3000
+      DB_HOST: sqlserver
+      DB_PORT: 1433
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    ports:
+      - "${PORT:-3000}:3000"
+
 volumes:
   sqlserver-data:
