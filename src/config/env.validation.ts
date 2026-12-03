@@ -9,4 +9,7 @@ export const validationSchema = Joi.object({
   DB_TRUST_SERVER_CERTIFICATE: Joi.boolean().default(false),
   REDIS_HOST: Joi.string().default('localhost'),
   REDIS_PORT: Joi.number().default(6379),
+  JWT_SECRET: Joi.string().min(32).required(),
+  JWT_EXPIRES_IN: Joi.string().default('1h'),
+  SEED_USER_PASSWORD: Joi.string().min(8).required(),
 });
