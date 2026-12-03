@@ -121,6 +121,13 @@ services:
       RABBITMQ_PORT: 5672
     ports:
       - "${PORT:-3000}:3000"
+    # Liveness only: a database outage must not make Docker restart the API.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
 
   audit-worker:
     build: .

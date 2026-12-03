@@ -9,7 +9,8 @@ Backend do módulo de Gestão de Frota da Aivacol: cadastro de **marcas**, **mod
 | **Cache** | Redis nas consultas de veículos, com TTL configurável e invalidação automática |
 | **Auditoria** | Toda requisição registrada no MongoDB, entregue por uma fila RabbitMQ a um worker dedicado |
 | **Documentação** | Swagger interativo em `/docs` |
-| **Testes** | 88 unitários + 14 de integração (e2e) |
+| **Saúde** | `GET /health/live` e `GET /health/ready`, com healthcheck do container |
+| **Testes** | 96 unitários + 18 de integração (e2e) |
 | **Docker** | Dockerfile multistage + Docker Compose (SQL Server, Redis, MongoDB, RabbitMQ, migrations, seed, API e worker) |
 
 ---
@@ -24,6 +25,7 @@ Backend do módulo de Gestão de Frota da Aivacol: cadastro de **marcas**, **mod
 - [Regras de negócio](#regras-de-negócio)
 - [Cache com Redis](#cache-com-redis)
 - [Auditoria com RabbitMQ e MongoDB](#auditoria-com-rabbitmq-e-mongodb)
+- [Health check](#health-check)
 - [Banco de dados](#banco-de-dados)
 - [Testes](#testes)
 - [Arquitetura e decisões](#arquitetura-e-decisões)
@@ -153,7 +155,7 @@ Envie o token em todas as outras requisições:
 curl http://localhost:3000/vehicles -H "Authorization: Bearer <accessToken>"
 ```
 
-- **Todas as rotas exigem token**, exceto `POST /auth/login`. A proteção é um guard global: uma rota nova já nasce protegida.
+- **Todas as rotas exigem token**, exceto `POST /auth/login` e as rotas de saúde (`/health/*`), chamadas por orquestradores que não têm token. A proteção é um guard global: uma rota nova já nasce protegida.
 - Usuário inexistente e senha errada devolvem **a mesma resposta** (`401 Invalid credentials`) e levam o mesmo tempo, para não revelar quais nicknames existem.
 - O responsável (`created_by`) de cada registro vem **do token**. Um `createdById` enviado no corpo é recusado com 400.
 - **CORS não é habilitado:** sem os cabeçalhos de CORS, os navegadores bloqueiam chamadas vindas de outros domínios, que é o comportamento mais restritivo. Ele só deve ser habilitado, com uma lista explícita de origens, quando houver um frontend em outro domínio.
@@ -164,11 +166,13 @@ curl http://localhost:3000/vehicles -H "Authorization: Bearer <accessToken>"
 
 A documentação interativa fica em **`/docs`** (Swagger), com os campos, exemplos, validações e códigos de resposta de cada rota. Faça o login em `POST /auth/login`, clique em **Authorize**, cole o `accessToken` e teste as rotas pelo navegador.
 
-> A página `/docs` é a única exceção à regra "todas as rotas protegidas": ela mostra o **formato** da API, não dados. Fica desligada a menos que `SWAGGER_ENABLED=true`, para não ser exposta por engano em produção.
+> A página `/docs` e as rotas `/health/*` são as exceções à regra "todas as rotas protegidas": a primeira mostra o **formato** da API, e as outras só respondem "up" ou "down", sem dados. Fica desligada a menos que `SWAGGER_ENABLED=true`, para não ser exposta por engano em produção.
 
 | Método | Rota | Descrição | Sucesso |
 |---|---|---|---|
 | `POST` | `/auth/login` | Troca credenciais por um token | 200 |
+| `GET` | `/health/live` | O processo está respondendo (público) | 200 |
+| `GET` | `/health/ready` | O banco está acessível (público) | 200, ou 503 |
 | `POST` | `/brands` | Cria uma marca | 201 |
 | `GET` | `/brands` | Lista as marcas | 200 |
 | `GET` | `/brands/:id` | Consulta uma marca | 200 |
@@ -311,6 +315,25 @@ docker exec fleet-mongo mongosh fleet_audit --quiet \
 
 ---
 
+## Health check
+
+| Rota | Pergunta | Verifica | Falha com |
+|---|---|---|---|
+| `GET /health/live` | O processo está vivo? | Nada além de responder | (só se o processo travar) |
+| `GET /health/ready` | Consegue atender requisições? | SQL Server, Redis e RabbitMQ | **503**, apenas se o SQL Server estiver fora |
+
+```json
+GET /health/ready
+{ "status": "degraded", "checks": { "database": "up", "cache": "down", "auditQueue": "up" } }
+```
+
+- **O *liveness* não verifica dependências.** Se verificasse, uma queda do banco faria o orquestrador reiniciar todas as réplicas da API em loop, sem resolver nada. O healthcheck do container `app` no Compose usa essa rota.
+- **Só o banco é obrigatório.** A API continua atendendo sem Redis (o cache consulta o banco) e sem RabbitMQ (as requisições são atendidas, só deixam de ser auditadas). Por isso, uma queda deles deixa o status em `degraded`, mas não tira a API do ar.
+- Cada verificação tem um limite de 2 segundos, para a rota responder rápido mesmo com uma dependência travada.
+- As rotas de saúde não são registradas na auditoria: seriam milhares de registros por dia sem informação útil.
+
+---
+
 ## Banco de dados
 
 ```
@@ -330,8 +353,8 @@ users 1──N brands 1──N models 1──N vehicles
 ## Testes
 
 ```bash
-npm test             # 88 testes unitários
-npm run test:e2e     # 14 testes de integração (precisa do Docker de pé)
+npm test             # 96 testes unitários
+npm run test:e2e     # 18 testes de integração (precisa do Docker de pé)
 npm run test:cov     # cobertura
 ```
 
@@ -368,6 +391,7 @@ src/
     ├── audit/                 ← middleware e publicação na fila
     ├── auth/                  ← login e guard JWT
     ├── users/
+    ├── health/                ← liveness e readiness
     ├── brands/
     ├── models/
     └── vehicles/              ← controller, service, DTOs, entidade e testes juntos
@@ -398,6 +422,7 @@ src/
 | Auditoria entregue por fila a um worker | A API não espera nem depende do MongoDB, e os registros sobrevivem a uma queda dele. O RabbitMQ tem um papel real: desacoplar quem atende requisições de quem grava a auditoria |
 | Middleware, e não interceptor, para a auditoria | Interceptors rodam depois dos guards e não veriam as requisições recusadas (401) |
 | `@nestjs/mongoose` | Integração padrão do NestJS, com schema e índices declarados na classe |
+| Health check sem o `@nestjs/terminus` | O Terminus só conhece "up" e "down", e qualquer "down" vira 503. A regra aqui tem três estados: uma dependência opcional fora deixa a API `degraded`, mas disponível |
 | Swagger pelo plugin do CLI | A documentação dos DTOs é gerada a partir dos tipos e dos comentários JSDoc, sem decorators em cada campo |
 
 ---
@@ -412,4 +437,3 @@ src/
 - **Usuário de banco dedicado:** a aplicação usa o `sa` do container. Em produção, um login com permissão apenas no banco da aplicação.
 - **Datas independentes do fuso do servidor:** trocar o padrão das colunas de data para `SYSUTCDATETIME()`.
 - **Nomes legíveis para as constraints** (hoje são hashes gerados pelo TypeORM), definidos pela naming strategy.
-- **Health check** (`GET /health`) para o Docker e balanceadores de carga.

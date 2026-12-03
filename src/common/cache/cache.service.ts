@@ -60,6 +60,11 @@ export class CacheService {
     return value;
   }
 
+  /** Rejects when Redis is unreachable. Used by the readiness check. */
+  async ping(): Promise<void> {
+    await this.redis.ping();
+  }
+
   async invalidate(namespace: string): Promise<void> {
     try {
       await this.redis.incr(this.versionKey(namespace));

@@ -16,7 +16,10 @@ describe('Fleet API (e2e)', () => {
   let vehicleId: number;
   // The audit pipeline (RabbitMQ + worker) has its own unit tests; here the
   // publisher is replaced so the e2e tests can check what the API records.
-  const auditService = { record: jest.fn() };
+  const auditService = {
+    record: jest.fn(),
+    connect: jest.fn().mockResolvedValue(undefined),
+  };
 
   const vehicle = {
     licensePlate: 'abc-1d23',
@@ -45,6 +48,29 @@ describe('Fleet API (e2e)', () => {
 
   afterAll(async () => {
     await app.close();
+  });
+
+  describe('health', () => {
+    it('answers liveness without a token', async () => {
+      await api().get('/health/live').expect(200, { status: 'ok' });
+    });
+
+    it('reports readiness of the dependencies without a token', async () => {
+      const response = await api().get('/health/ready').expect(200);
+
+      expect(response.body).toEqual({
+        status: 'ok',
+        checks: { database: 'up', cache: 'up', auditQueue: 'up' },
+      });
+    });
+
+    it('does not record health checks in the audit log', async () => {
+      auditService.record.mockClear();
+
+      await api().get('/health/live').expect(200);
+
+      expect(auditService.record).not.toHaveBeenCalled();
+    });
   });
 
   describe('authentication', () => {

@@ -24,9 +24,14 @@ import { buildAuditQueueOptions } from './rabbitmq.options';
     ]),
   ],
   providers: [AuditService],
+  exports: [AuditService],
 })
 export class AuditModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(AuditMiddleware).forRoutes('{*path}');
+    consumer
+      .apply(AuditMiddleware)
+      // Health checks run every few seconds and would flood the audit log.
+      .exclude('health/{*path}')
+      .forRoutes('{*path}');
   }
 }

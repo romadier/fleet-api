@@ -14,6 +14,11 @@ export class AuditService {
    * stores it in MongoDB. A publishing failure is logged and never affects the
    * response.
    */
+  /** Rejects when RabbitMQ is unreachable. Used by the readiness check. */
+  async connect(): Promise<void> {
+    await this.client.connect();
+  }
+
   record(entry: AuditEntry): void {
     this.client.emit(AUDIT_LOG_CREATED, entry).subscribe({
       error: (error: unknown) => {
